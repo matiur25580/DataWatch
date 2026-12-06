@@ -7,7 +7,7 @@ import {requireAuth,requireOrganizationRole} from "../middleware/auth.js";
 export const registryRouter=Router();
 const roles=["owner","admin","data_engineer","data_steward"];
 const criticality=z.enum(["low","medium","high","critical"]);
-const assetInput=z.object({
+export const assetInput=z.object({
  name:z.string().trim().min(2).max(160),key:z.string().trim().min(2).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
  description:z.string().trim().max(2000).optional(),domain:z.string().trim().max(120).optional(),
  sourceType:z.enum(["warehouse","database","lake","stream","file","api","other"]),sourceRef:z.string().trim().max(500).optional(),
@@ -15,7 +15,7 @@ const assetInput=z.object({
  criticality:criticality.optional(),expectedFreshnessMinutes:z.number().int().min(1).max(525600).nullable().optional(),
  tags:z.array(z.string().trim().min(1).max(40)).max(30).optional(),status:z.enum(["active","deprecated"]).optional()
 });
-const pipelineInput=z.object({
+export const pipelineInput=z.object({
  name:z.string().trim().min(2).max(160),key:z.string().trim().min(2).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
  description:z.string().trim().max(2000).optional(),source:z.string().trim().min(2).max(300),destination:z.string().trim().min(2).max(300),
  schedule:z.string().trim().max(120).optional(),ownerTeam:z.string().trim().min(2).max(120),
