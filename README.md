@@ -6,11 +6,11 @@ Enterprise data observability platform for monitoring critical datasets and pipe
 
 1. **Enterprise foundation** — typed web/API workspaces, validated configuration, secure API defaults, health checks, tests and CI.
 2. **Identity and organization tenancy** — account sessions, organization membership and tenant-scoped authorization.
-3. **Dataset and pipeline registry** — planned: ownership, criticality, schedules and source metadata.
+3. **Dataset and pipeline registry** — organization-scoped catalog for ownership, criticality, source metadata, expected freshness and pipeline-to-dataset references.
 4. **Observability signals** — planned: freshness, schema snapshots, validation checks and explainable anomaly signals.
 5. **Incident operations** — planned: alert routing, triage, resolution history and reliability reporting.
 
-See [identity and tenancy design](docs/identity-and-tenancy.md).
+See [identity and tenancy design](docs/identity-and-tenancy.md) and the [dataset and pipeline registry API](docs/dataset-and-pipeline-registry.md).
 
 ## Local development
 
