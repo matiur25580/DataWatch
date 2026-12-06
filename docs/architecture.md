@@ -1,23 +1,29 @@
-# DataWatch architecture
+# DataWatch architecture baseline
 
-## Initial boundaries
+## Workspace boundaries
 
-- `apps/web`: React + TypeScript + Vite observability overview.
-- `apps/api`: Express 5 + TypeScript HTTP API.
-- MongoDB/Mongoose connection is configured as the persistence foundation; domain collections are introduced in later milestones.
+- `apps/web`: React + TypeScript interface.
+- `apps/api`: Express + TypeScript HTTP API.
+- MongoDB/Mongoose persists accounts, organizations, memberships and sessions. Dataset and pipeline domain collections arrive in later milestones.
 
 ## API conventions
 
-- Version all application routes under `/api/v1`.
-- Validate runtime configuration at startup.
-- Apply Helmet, bounded JSON parsing and explicit CORS.
+- Version routes under `/api/v1`.
+- Validate environment variables at process startup.
+- Apply Helmet, bounded JSON parsing and explicit credentialed CORS.
 - Return stable structured errors.
-- Keep the process health endpoint independent of database availability.
+- Keep health checks independent of MongoDB availability.
+
+## Identity and tenant security
+
+Passwords use scrypt with independent random salts. Access JWTs are short-lived HMAC-SHA256 tokens; protected requests also validate the persisted session and active account. Refresh tokens are opaque random values stored only as SHA-256 digests and rotated atomically. Refresh cookies are HttpOnly, SameSite=Strict and Secure in production.
+
+Organization membership is resolved server-side for every organization-scoped endpoint. Client organization IDs are selectors only. Roles: owner, admin, data_engineer, data_steward, analyst, viewer.
 
 ## Data safety
 
-Use synthetic metadata and generated sample records only. Do not commit production dataset samples, customer identifiers, credentials, secrets, or proprietary query results. Future collectors should use least-privilege credentials, explicit retention, redaction and tenant-aware access controls.
+Use synthetic metadata and generated sample records only. Do not commit production dataset samples, customer identifiers, credentials, secrets or proprietary query results. Future collectors should use least-privilege credentials, explicit retention, redaction and tenant-aware access controls.
 
-## Roadmap boundaries
+## Current limitations
 
-Dataset ownership/criticality, pipeline schedules, freshness SLO evaluation, schema drift, data quality checks, anomaly detection, alert routing, incident workflow and reliability reporting are not included in the foundation milestone. UI sample metrics are illustrative and are not connected to a telemetry backend.
+No MFA/SSO, email verification, password reset, rate limiting, account lockout, invitation delivery, key rotation, refresh-family replay detection, independent security review, dataset registry, freshness evaluation, schema drift, validation execution, anomaly detection or incident workflow. UI telemetry remains illustrative and is not connected to a collector.
