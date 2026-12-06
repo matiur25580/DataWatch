@@ -11,7 +11,7 @@ export const assetInput=z.object({
  name:z.string().trim().min(2).max(160),key:z.string().trim().min(2).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
  description:z.string().trim().max(2000).optional(),domain:z.string().trim().max(120).optional(),
  sourceType:z.enum(["warehouse","database","lake","stream","file","api","other"]),sourceRef:z.string().trim().max(500).optional(),
- ownerTeam:z.string().trim().min(2).max(120),ownerUserId:z.string().regex(/^[a-f\\d]{24}$/i).nullable().optional(),
+ ownerTeam:z.string().trim().min(2).max(120),ownerUserId:z.string().regex(/^[a-f0-9]{24}$/i).nullable().optional(),
  criticality:criticality.optional(),expectedFreshnessMinutes:z.number().int().min(1).max(525600).nullable().optional(),
  tags:z.array(z.string().trim().min(1).max(40)).max(30).optional(),status:z.enum(["active","deprecated"]).optional()
 });
@@ -19,9 +19,9 @@ export const pipelineInput=z.object({
  name:z.string().trim().min(2).max(160),key:z.string().trim().min(2).max(100).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/),
  description:z.string().trim().max(2000).optional(),source:z.string().trim().min(2).max(300),destination:z.string().trim().min(2).max(300),
  schedule:z.string().trim().max(120).optional(),ownerTeam:z.string().trim().min(2).max(120),
- assetIds:z.array(z.string().regex(/^[a-f\\d]{24}$/i)).max(100).optional(),criticality:criticality.optional(),status:z.enum(["active","paused","deprecated"]).optional()
+ assetIds:z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(100).optional(),criticality:criticality.optional(),status:z.enum(["active","paused","deprecated"]).optional()
 });
-const idParam=z.string().regex(/^[a-f\\d]{24}$/i);
+const idParam=z.string().regex(/^[a-f0-9]{24}$/i);
 function pagination(req:any){const page=Math.max(1,Math.min(10000,Number(req.query.page)||1));const limit=Math.max(1,Math.min(100,Number(req.query.limit)||20));return {page,limit};}
 function listFilter(req:any){const filter:any={organizationId:req.membership!.organizationId};if(typeof req.query.status==="string")filter.status=req.query.status;if(typeof req.query.criticality==="string")filter.criticality=req.query.criticality;if(typeof req.query.q==="string"&&req.query.q.trim()){const special=".*+?^${}()|[]"+String.fromCharCode(92);const slash=String.fromCharCode(92);const escaped=req.query.q.trim().slice(0,100).split("").map((character:string)=>special.includes(character)?slash+character:character).join("");filter.$or=[{name:{$regex:escaped,$options:"i"}},{key:{$regex:escaped,$options:"i"}},{ownerTeam:{$regex:escaped,$options:"i"}},{domain:{$regex:escaped,$options:"i"}}];}return filter;}
 function duplicate(res:any){res.status(409).json({error:{code:"REGISTRY_KEY_EXISTS",message:"A registry item with this key already exists in the organization."}});}
