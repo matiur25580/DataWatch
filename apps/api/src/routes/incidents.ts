@@ -3,6 +3,7 @@ import {Types} from "mongoose";
 import {z} from "zod";
 import {AlertRule,DataAsset,Incident,IncidentEvent,Membership} from "../models/index.js";
 import {requireAuth,requireOrganizationRole} from "../middleware/auth.js";
+import {buildIncidentMutationFilter,isTransactionUnavailable} from "./incident-mutation.js";
 
 export const incidentRouter=Router();
 const writers=["owner","admin","data_engineer","data_steward"];
@@ -30,7 +31,57 @@ incidentRouter.patch("/organizations/:organizationId/alert-rules/:ruleId",requir
 
 incidentRouter.get("/organizations/:organizationId/incidents",async(req,res)=>{const {page,limit}=pageArgs(req);const filter:any={organizationId:req.membership!.organizationId};if(typeof req.query.status==="string"&&statusSchema.safeParse(req.query.status).success)filter.status=req.query.status;if(typeof req.query.severity==="string"&&severitySchema.safeParse(req.query.severity).success)filter.severity=req.query.severity;if(typeof req.query.signal==="string"&&signalSchema.safeParse(req.query.signal).success)filter.signal=req.query.signal;if(typeof req.query.q==="string"&&req.query.q.trim())filter.title={$regex:escaped(req.query.q.trim()),$options:"i"};const [items,total]=await Promise.all([Incident.find(filter).sort({lastSeenAt:-1,_id:1}).skip((page-1)*limit).limit(limit).populate("assetId","name key").populate("assigneeUserId","name email").lean(),Incident.countDocuments(filter)]);res.json({items,total,page,limit,pages:Math.ceil(total/limit)});});
 incidentRouter.get("/organizations/:organizationId/incidents/:incidentId",async(req,res)=>{if(!idSchema.safeParse(req.params.incidentId).success){invalidId(res);return;}const organizationId=req.membership!.organizationId;const [item,events]=await Promise.all([Incident.findOne({_id:req.params.incidentId,organizationId}).populate("assetId","name key").populate("assigneeUserId","name email").lean(),IncidentEvent.find({incidentId:req.params.incidentId,organizationId}).sort({createdAt:1,_id:1}).limit(200).populate("actorUserId","name email").lean()]);if(!item){res.status(404).json({error:{code:"INCIDENT_NOT_FOUND",message:"Incident not found."}});return;}res.json({item,events});});
-incidentRouter.patch("/organizations/:organizationId/incidents/:incidentId",requireOrganizationRole(...writers),async(req,res)=>{if(!idSchema.safeParse(req.params.incidentId).success){invalidId(res);return;}const parsed=incidentPatch.safeParse(req.body);if(!parsed.success){res.status(400).json({error:{code:"VALIDATION_ERROR",message:"Provide a valid incident update and a note for audit history."}});return;}const organizationId=req.membership!.organizationId;const current:any=await Incident.findOne({_id:req.params.incidentId,organizationId}).lean();if(!current){res.status(404).json({error:{code:"INCIDENT_NOT_FOUND",message:"Incident not found."}});return;}if(parsed.data.status&&parsed.data.status!==current.status){if(!canTransitionIncident(current.status,parsed.data.status)){res.status(409).json({error:{code:"INVALID_STATUS_TRANSITION",message:`Cannot move an incident from ${current.status} to ${parsed.data.status}.`}});return;}if(!parsed.data.note){res.status(400).json({error:{code:"AUDIT_NOTE_REQUIRED",message:"A note is required for every status transition."}});return;}}if("assigneeUserId" in parsed.data&&!(await validateAssignee(parsed.data.assigneeUserId,organizationId))){res.status(400).json({error:{code:"INVALID_ASSIGNEE",message:"The assignee must be an active member of this organization."}});return;}const update:any={};if(parsed.data.status)update.status=parsed.data.status;if(parsed.data.ownerTeam)update.ownerTeam=parsed.data.ownerTeam;if("assigneeUserId" in parsed.data)update.assigneeUserId=parsed.data.assigneeUserId??null;if(parsed.data.status==="resolved")update.resolvedAt=new Date();if(parsed.data.status==="open"&&current.status==="resolved"){update.resolvedAt=null;update.activeKey=`${current.assetId}:${current.signal}:${current.alertRuleId}`;}const filter:any={_id:current._id,organizationId,status:current.status};try{const item=await Incident.findOneAndUpdate(filter,{$set:update,...(parsed.data.status==="resolved"?{$unset:{activeKey:1}}:{})},{new:true,runValidators:true}).lean();if(!item){res.status(409).json({error:{code:"INCIDENT_CHANGED",message:"The incident changed while you were updating it. Reload and retry."}});return;}if(parsed.data.status&&parsed.data.status!==current.status)await IncidentEvent.create({organizationId,incidentId:current._id,actorUserId:req.auth!.userId,type:"status_changed",fromStatus:current.status,toStatus:parsed.data.status,note:parsed.data.note,metadata:{}});if((parsed.data.ownerTeam&&parsed.data.ownerTeam!==current.ownerTeam)||("assigneeUserId" in parsed.data&&String(parsed.data.assigneeUserId??"")!==String(current.assigneeUserId??"")))await IncidentEvent.create({organizationId,incidentId:current._id,actorUserId:req.auth!.userId,type:"assignment_changed",note:parsed.data.note??"Incident ownership updated.",metadata:{ownerTeam:(item as any).ownerTeam,assigneeUserId:(item as any).assigneeUserId}});if(parsed.data.note&&(!parsed.data.status||parsed.data.status===current.status)&&!parsed.data.ownerTeam&&!("assigneeUserId" in parsed.data))await IncidentEvent.create({organizationId,incidentId:current._id,actorUserId:req.auth!.userId,type:"note_added",note:parsed.data.note,metadata:{}});res.json({item});}catch(error){if((error as any)?.code===11000){res.status(409).json({error:{code:"ACTIVE_INCIDENT_EXISTS",message:"An active incident already exists for this dataset and signal."}});return;}throw error;}});
+incidentRouter.patch("/organizations/:organizationId/incidents/:incidentId",requireOrganizationRole(...writers),async(req,res)=>{
+ if(!idSchema.safeParse(req.params.incidentId).success){invalidId(res);return;}
+ const parsed=incidentPatch.safeParse(req.body);
+ if(!parsed.success){res.status(400).json({error:{code:"VALIDATION_ERROR",message:"Provide a valid incident update and a note for audit history."}});return;}
+ const organizationId=req.membership!.organizationId;
+ const session=await Incident.startSession();
+ let outcome:{status:number;body:any}|null=null;
+ try{
+  await session.withTransaction(async()=>{
+   outcome=null;
+   const current:any=await Incident.findOne({_id:req.params.incidentId,organizationId}).session(session).lean();
+   if(!current){outcome={status:404,body:{error:{code:"INCIDENT_NOT_FOUND",message:"Incident not found."}}};return;}
+   const statusChanged=Boolean(parsed.data.status&&parsed.data.status!==current.status);
+   if(statusChanged&&!canTransitionIncident(current.status,parsed.data.status!)){
+    outcome={status:409,body:{error:{code:"INVALID_STATUS_TRANSITION",message:`Cannot move an incident from ${current.status} to ${parsed.data.status}.`}}};return;
+   }
+   if(statusChanged&&!parsed.data.note){
+    outcome={status:400,body:{error:{code:"AUDIT_NOTE_REQUIRED",message:"A note is required for every status transition."}}};return;
+   }
+   if("assigneeUserId" in parsed.data&&parsed.data.assigneeUserId){
+    const activeMember=await Membership.exists({organizationId,userId:parsed.data.assigneeUserId,status:"active"}).session(session);
+    if(!activeMember){outcome={status:400,body:{error:{code:"INVALID_ASSIGNEE",message:"The assignee must be an active member of this organization."}}};return;}
+   }
+   const update:any={};
+   if(parsed.data.status)update.status=parsed.data.status;
+   if(parsed.data.ownerTeam)update.ownerTeam=parsed.data.ownerTeam;
+   if("assigneeUserId" in parsed.data)update.assigneeUserId=parsed.data.assigneeUserId??null;
+   if(parsed.data.status==="resolved")update.resolvedAt=new Date();
+   if(parsed.data.status==="open"&&current.status==="resolved"){update.resolvedAt=null;update.activeKey=`${current.assetId}:${current.signal}:${current.alertRuleId}`;}
+   const filter:any=buildIncidentMutationFilter({id:current._id,organizationId,status:current.status,version:current.__v});
+   const updateDoc:any={$set:update,$inc:{__v:1}};
+   if(parsed.data.status==="resolved")updateDoc.$unset={activeKey:1};
+   const item:any=await Incident.findOneAndUpdate(filter,updateDoc,{new:true,runValidators:true,session}).lean();
+   if(!item){outcome={status:409,body:{error:{code:"INCIDENT_CHANGED",message:"The incident changed while you were updating it. Reload and retry."}}};return;}
+   const events:any[]=[];
+   if(statusChanged)events.push({organizationId,incidentId:current._id,actorUserId:req.auth!.userId,type:"status_changed",fromStatus:current.status,toStatus:parsed.data.status,note:parsed.data.note,metadata:{}});
+   const assignmentChanged=(parsed.data.ownerTeam&&parsed.data.ownerTeam!==current.ownerTeam)||("assigneeUserId" in parsed.data&&String(parsed.data.assigneeUserId??"")!==String(current.assigneeUserId??""));
+   if(assignmentChanged)events.push({organizationId,incidentId:current._id,actorUserId:req.auth!.userId,type:"assignment_changed",note:parsed.data.note??"Incident ownership updated.",metadata:{ownerTeam:item.ownerTeam,assigneeUserId:item.assigneeUserId}});
+   if(parsed.data.note&&!statusChanged&&!parsed.data.ownerTeam&&!("assigneeUserId" in parsed.data))events.push({organizationId,incidentId:current._id,actorUserId:req.auth!.userId,type:"note_added",note:parsed.data.note,metadata:{}});
+   if(events.length)await IncidentEvent.create(events,{session});
+   outcome={status:200,body:{item}};
+  });
+  const response=outcome as unknown as {status:number;body:any}|null;
+  if(!response)throw new Error("Incident update transaction completed without a result.");
+  res.status(response.status).json(response.body);
+ }catch(error){
+  if((error as any)?.code===11000){res.status(409).json({error:{code:"ACTIVE_INCIDENT_EXISTS",message:"An active incident already exists for this dataset and signal."}});return;}
+  if(isTransactionUnavailable(error)){res.status(503).json({error:{code:"INCIDENT_TRANSACTIONS_REQUIRED",message:"Incident updates and their audit events require MongoDB transactions. Configure this deployment with a replica set or sharded cluster and retry."}});return;}
+  throw error;
+ }finally{await session.endSession();}
+});
 incidentRouter.post("/organizations/:organizationId/incidents/:incidentId/events",requireOrganizationRole(...writers),async(req,res)=>{if(!idSchema.safeParse(req.params.incidentId).success){invalidId(res);return;}const parsed=noteInput.safeParse(req.body);if(!parsed.success){res.status(400).json({error:{code:"VALIDATION_ERROR",message:"A note between 3 and 1000 characters is required."}});return;}const organizationId=req.membership!.organizationId;const incident=await Incident.exists({_id:req.params.incidentId,organizationId});if(!incident){res.status(404).json({error:{code:"INCIDENT_NOT_FOUND",message:"Incident not found."}});return;}const event=await IncidentEvent.create({organizationId,incidentId:req.params.incidentId,actorUserId:req.auth!.userId,type:"note_added",note:parsed.data.note,metadata:{}});res.status(201).json({event});});
 
 incidentRouter.get("/organizations/:organizationId/reliability",async(req,res)=>{const days=Math.max(1,Math.min(90,Number(req.query.days)||30));const from=new Date(Date.now()-days*86400000);const incidents:any[]=await Incident.find({organizationId:req.membership!.organizationId,createdAt:{$gte:from}}).select("status severity signal createdAt resolvedAt").limit(10000).lean();const bySeverity:Record<string,number>={low:0,medium:0,high:0,critical:0};const byStatus:Record<string,number>={open:0,acknowledged:0,investigating:0,resolved:0};const bySignal:Record<string,number>={freshness:0,schema:0,quality:0,volume:0};const durations:number[]=[];for(const item of incidents){bySeverity[item.severity]=(bySeverity[item.severity]??0)+1;byStatus[item.status]=(byStatus[item.status]??0)+1;bySignal[item.signal]=(bySignal[item.signal]??0)+1;if(item.resolvedAt)durations.push(Math.max(0,(new Date(item.resolvedAt).getTime()-new Date(item.createdAt).getTime())/60000));}res.json({periodDays:days,from:from.toISOString(),total:incidents.length,bySeverity,byStatus,bySignal,meanTimeToResolutionMinutes:durations.length?Math.round(durations.reduce((a,b)=>a+b,0)/durations.length):null,resolvedInPeriod:durations.length});});

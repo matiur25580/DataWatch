@@ -11,7 +11,7 @@ When a new observation matches an enabled rule, DataWatch opens or updates one a
 - `PATCH /api/v1/organizations/:organizationId/incidents/:incidentId` updates status, owner team or assignee. Status changes require a note and follow explicit transitions: open → acknowledged/investigating/resolved; acknowledged → investigating/resolved; investigating → acknowledged/resolved; resolved → open (reopen).
 - `POST /api/v1/organizations/:organizationId/incidents/:incidentId/events` adds a timeline note.
 
-Assignees must be active members of the same organization. Every status, assignment and note action is attributed to the authenticated actor. Incident events are append-only through the application API.
+Assignees must be active members of the same organization. Every status, assignment and note action is attributed to the authenticated actor. Incident PATCH mutations and their corresponding append-only audit events commit in one MongoDB transaction; optimistic version matching rejects stale concurrent edits with `409 INCIDENT_CHANGED`. Therefore, this endpoint requires a replica-set or sharded MongoDB deployment. On standalone MongoDB it returns `503 INCIDENT_TRANSACTIONS_REQUIRED` without applying the mutation.
 
 ## Reliability reporting
 `GET /api/v1/organizations/:organizationId/reliability?days=30` returns bounded (1–90 day) incident totals by severity, status and signal, plus mean time to resolution for incidents resolved in the selected creation window. It is an operational summary, not an SLA or SLO guarantee.
