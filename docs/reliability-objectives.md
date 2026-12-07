@@ -9,7 +9,7 @@ Only owner, admin, data_engineer and data_steward roles can create, update or pa
 The API calculates metrics from stored observations in the selected rolling window:
 - Freshness passes only when `freshnessStatus=healthy`.
 - Quality passes only when `qualityStatus=passed`.
-- Achievement is compliant observations divided by all observations in the window.
+- Observations with an evaluable signal state are eligible; unconfigured freshness or quality states are excluded. Achievement is compliant observations divided by eligible observations.
 - Allowed misses are total observations multiplied by (1 − target).
 - Remaining error budget is allowed misses minus observed misses, floored at zero.
 
@@ -22,4 +22,4 @@ Status is `no_data` when the window contains no observations, `met` while the er
 - `DELETE /api/v1/organizations/:organizationId/slo-objectives/:objectiveId` pauses an objective (soft disable).
 
 ## Boundaries
-Evaluation is request-time and based only on recorded metadata observations. No scheduler, live collector, external uptime probe, alert delivery, contractual SLA calculation or automatic remediation is configured. No observation is not treated as a successful observation. Use synthetic metadata in development.
+Evaluation is request-time and based only on recorded metadata observations. No scheduler, live collector, external uptime probe, alert delivery, contractual SLA calculation or automatic remediation is configured. No observation is not treated as a successful observation. An objective with no eligible observations reports `no_data`. Use synthetic metadata in development.
