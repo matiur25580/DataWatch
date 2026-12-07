@@ -21,7 +21,7 @@ function invalidId(res:any){res.status(400).json({error:{code:"INVALID_ID",messa
 async function validateAssets(ids:string[],organizationId:string){if(!ids.length)return true;const unique=[...new Set(ids)];const count=await DataAsset.countDocuments({_id:{$in:unique},organizationId,status:"active"});return count===unique.length;}
 async function validateAssignee(userId:string|null|undefined,organizationId:string){if(!userId)return true;return Boolean(await Membership.exists({organizationId,userId,status:"active"}));}
 function pageArgs(req:any){const page=Math.max(1,Math.min(10000,Number(req.query.page)||1));const limit=Math.max(1,Math.min(100,Number(req.query.limit)||20));return {page,limit};}
-function escaped(value:string){return value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").slice(0,100);}
+function escaped(value:string){return value.slice(0,100).split("").map(character=>"\\^$.*+?()[]{}|".includes(character)?"\\"+character:character).join("");}
 incidentRouter.use("/organizations/:organizationId",requireAuth,requireOrganizationRole());
 
 incidentRouter.get("/organizations/:organizationId/alert-rules",async(req,res)=>{const items=await AlertRule.find({organizationId:req.membership!.organizationId}).sort({createdAt:-1}).lean();res.json({items,total:items.length});});
