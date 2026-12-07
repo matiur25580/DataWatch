@@ -13,7 +13,10 @@ describe("SLO error budget calculation",()=>{
  it("does not invent a percentage when no observations exist",()=>{
   expect(calculateSloMetrics({total:0,compliant:0,targetPercent:99})).toMatchObject({achievedPercent:null,status:"no_data",errorBudgetRemainingPercent:100});
  });
- it("clamps invalid counts and keeps budget remaining non-negative",()=>{
-  expect(calculateSloMetrics({total:10,compliant:99,targetPercent:99})).toMatchObject({compliantObservations:10,failedObservations:0,remainingFailures:0});
+ it("clamps compliant counts to the eligible observation total",()=>{
+  expect(calculateSloMetrics({total:10,compliant:99,targetPercent:99})).toMatchObject({compliantObservations:10,failedObservations:0,remainingFailures:0.1});
+ });
+ it("never reports a negative remaining budget after an objective is breached",()=>{
+  expect(calculateSloMetrics({total:10,compliant:8,targetPercent:99})).toMatchObject({failedObservations:2,remainingFailures:0,errorBudgetRemainingPercent:0,status:"breached"});
  });
 });
