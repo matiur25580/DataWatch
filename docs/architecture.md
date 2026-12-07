@@ -26,4 +26,4 @@ Use synthetic metadata and generated sample records only. Do not commit producti
 
 ## Current limitations
 
-No MFA/SSO, email verification, password reset, rate limiting, account lockout, invitation delivery, key rotation, refresh-family replay detection, independent security review, dataset registry, freshness evaluation, schema drift, validation execution, anomaly detection or incident workflow. UI telemetry remains illustrative and is not connected to a collector.
+No MFA/SSO, email verification, password reset, rate limiting, account lockout, invitation delivery, key rotation, refresh-family replay detection, independent security review, live data collectors, external alert delivery, paging integrations, automatic remediation, MFA/SSO or independent security review. Alert rules evaluate only stored deterministic metadata signals; incident triage and resolution are human-driven.
