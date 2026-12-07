@@ -3,6 +3,7 @@ import {Types} from "mongoose";
 import {z} from "zod";
 import {AlertRule,DataAsset,Incident,IncidentEvent,Membership} from "../models/index.js";
 import {requireAuth,requireOrganizationRole} from "../middleware/auth.js";
+import {buildIncidentMutationFilter,isTransactionUnavailable} from "./incident-mutation.js";
 
 export const incidentRouter=Router();
 const writers=["owner","admin","data_engineer","data_steward"];
@@ -39,6 +40,7 @@ incidentRouter.patch("/organizations/:organizationId/incidents/:incidentId",requ
  let outcome:{status:number;body:any}|null=null;
  try{
   await session.withTransaction(async()=>{
+   outcome=null;
    const current:any=await Incident.findOne({_id:req.params.incidentId,organizationId}).session(session).lean();
    if(!current){outcome={status:404,body:{error:{code:"INCIDENT_NOT_FOUND",message:"Incident not found."}}};return;}
    const statusChanged=Boolean(parsed.data.status&&parsed.data.status!==current.status);
@@ -58,7 +60,7 @@ incidentRouter.patch("/organizations/:organizationId/incidents/:incidentId",requ
    if("assigneeUserId" in parsed.data)update.assigneeUserId=parsed.data.assigneeUserId??null;
    if(parsed.data.status==="resolved")update.resolvedAt=new Date();
    if(parsed.data.status==="open"&&current.status==="resolved"){update.resolvedAt=null;update.activeKey=`${current.assetId}:${current.signal}:${current.alertRuleId}`;}
-   const filter:any={_id:current._id,organizationId,status:current.status,__v:current.__v??0};
+   const filter:any=buildIncidentMutationFilter({id:current._id,organizationId,status:current.status,version:current.__v});
    const updateDoc:any={$set:update,$inc:{__v:1}};
    if(parsed.data.status==="resolved")updateDoc.$unset={activeKey:1};
    const item:any=await Incident.findOneAndUpdate(filter,updateDoc,{new:true,runValidators:true,session}).lean();
@@ -75,7 +77,6 @@ incidentRouter.patch("/organizations/:organizationId/incidents/:incidentId",requ
   res.status(outcome.status).json(outcome.body);
  }catch(error){
   if((error as any)?.code===11000){res.status(409).json({error:{code:"ACTIVE_INCIDENT_EXISTS",message:"An active incident already exists for this dataset and signal."}});return;}
-  const {isTransactionUnavailable}=await import("./incident-mutation.js");
   if(isTransactionUnavailable(error)){res.status(503).json({error:{code:"INCIDENT_TRANSACTIONS_REQUIRED",message:"Incident updates and their audit events require MongoDB transactions. Configure this deployment with a replica set or sharded cluster and retry."}});return;}
   throw error;
  }finally{await session.endSession();}
