@@ -17,7 +17,6 @@ const objectiveInput=z.object({
  enabled:z.boolean().default(true)
 }).strict();
 const objectivePatch=objectiveInput.partial().strict().refine(value=>Object.keys(value).length>0);
-type ObjectiveInput={signal:"freshness"|"quality";targetPercent:number;windowDays:number;};
 export function calculateSloMetrics(input:{total:number;compliant:number;targetPercent:number}){
  const total=Math.max(0,input.total);
  const compliant=Math.max(0,Math.min(total,input.compliant));
@@ -29,7 +28,6 @@ export function calculateSloMetrics(input:{total:number;compliant:number;targetP
  const status: "no_data"|"met"|"at_risk"|"breached" = total===0?"no_data":failed>allowedFailures?"breached":allowedFailures>0&&failed>=allowedFailures*0.8?"at_risk":"met";
  return {totalObservations:total,compliantObservations:compliant,failedObservations:failed,achievedPercent:achievedPercent===null?null:Number(achievedPercent.toFixed(4)),allowedFailures:Number(allowedFailures.toFixed(4)),remainingFailures:Number(remainingFailures.toFixed(4)),errorBudgetRemainingPercent:Number(remainingPercent.toFixed(2)),status};
 }
-function validObjectId(value:string){return Types.ObjectId.isValid(value);}
 async function validateDatasets(datasetIds:string[],organizationId:string){
  if(!datasetIds.length)return true;
  const unique=[...new Set(datasetIds)];
@@ -49,7 +47,7 @@ async function evaluateObjective(objective:any,organizationId:string){
  const field=objective.signal==="freshness"?"freshnessStatus":"qualityStatus";
  const passing=objective.signal==="freshness"?"healthy":"passed";
  const [summary]=await Observation.aggregate([
-  {$match:{organizationId,assetId:{$in:assetIds},observedAt:{$gte:from}}},
+  {$match:{organizationId:new Types.ObjectId(organizationId),assetId:{$in:assetIds},observedAt:{$gte:from},[`signals.${field}`]:{$in:objective.signal==="freshness"?["healthy","stale"]:["passed","failed"]}}},
   {$group:{_id:null,total:{$sum:1},compliant:{$sum:{$cond:[{$eq:[`$signals.${field}`,passing]},1,0]}}}}
  ]);
  return {from:from.toISOString(),windowDays:objective.windowDays,...calculateSloMetrics({total:summary?.total??0,compliant:summary?.compliant??0,targetPercent:objective.targetPercent})};
