@@ -73,8 +73,9 @@ incidentRouter.patch("/organizations/:organizationId/incidents/:incidentId",requ
    if(events.length)await IncidentEvent.create(events,{session});
    outcome={status:200,body:{item}};
   });
-  if(!outcome)throw new Error("Incident update transaction completed without a result.");
-  res.status(outcome.status).json(outcome.body);
+  const response=outcome as unknown as {status:number;body:any}|null;
+  if(!response)throw new Error("Incident update transaction completed without a result.");
+  res.status(response.status).json(response.body);
  }catch(error){
   if((error as any)?.code===11000){res.status(409).json({error:{code:"ACTIVE_INCIDENT_EXISTS",message:"An active incident already exists for this dataset and signal."}});return;}
   if(isTransactionUnavailable(error)){res.status(503).json({error:{code:"INCIDENT_TRANSACTIONS_REQUIRED",message:"Incident updates and their audit events require MongoDB transactions. Configure this deployment with a replica set or sharded cluster and retry."}});return;}
