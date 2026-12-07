@@ -25,7 +25,7 @@ export function calculateSloMetrics(input:{total:number;compliant:number;targetP
  const remainingFailures=Math.max(0,allowedFailures-failed);
  const remainingPercent=allowedFailures>0?Math.max(0,remainingFailures/allowedFailures*100):failed===0?100:0;
  const achievedPercent=total?compliant/total*100:null;
- const status: "no_data"|"met"|"at_risk"|"breached" = total===0?"no_data":failed>allowedFailures?"breached":allowedFailures>0&&failed>=allowedFailures*0.8?"at_risk":"met";
+ const status: "no_data"|"met"|"at_risk"|"breached" = total===0?"no_data":failed>allowedFailures?"breached":allowedFailures>0&&failed>=allowedFailures*0.8-1e-9?"at_risk":"met";
  return {totalObservations:total,compliantObservations:compliant,failedObservations:failed,achievedPercent:achievedPercent===null?null:Number(achievedPercent.toFixed(4)),allowedFailures:Number(allowedFailures.toFixed(4)),remainingFailures:Number(remainingFailures.toFixed(4)),errorBudgetRemainingPercent:Number(remainingPercent.toFixed(2)),status};
 }
 async function validateDatasets(datasetIds:string[],organizationId:string){
