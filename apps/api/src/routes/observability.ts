@@ -3,6 +3,7 @@ import {Router} from "express";
 import {z} from "zod";
 import {DataAsset,Observation} from "../models/index.js";
 import {requireAuth,requireOrganizationRole} from "../middleware/auth.js";
+import {routeObservationToIncidents} from "./incidents.js";
 
 export const observabilityRouter=Router();
 const writeRoles=["owner","admin","data_engineer","data_steward"];
